@@ -83,6 +83,9 @@ type RawContribution = {
   reference: string;
   status: string;
   paystackData?: unknown;
+  recordedBy?: unknown;
+  method?: string | null;
+  externalReference?: string | null;
   createdAt?: Date;
   completedAt?: Date | null;
 };
@@ -101,7 +104,10 @@ export function contributionView(c: RawContribution) {
     memberId: c.memberId ? String(c.memberId) : null,
     reference: c.reference,
     status: c.status,
-    channel: channelOf(c.paystackData),
+    channel: channelOf(c.paystackData) ?? (c.method || null),
+    // Recorded by an admin rather than given through Paystack.
+    manual: Boolean(c.recordedBy),
+    externalReference: c.externalReference ?? "",
     createdAt: c.createdAt ?? null,
     completedAt: c.completedAt ?? null,
   };

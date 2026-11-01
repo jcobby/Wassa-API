@@ -1,9 +1,15 @@
 import { Router } from "express";
 import { Types } from "mongoose";
-import { ContributionModel } from "../models/Contribution.js";
+import {
+  ContributionModel,
+  type Contribution,
+} from "../models/Contribution.js";
 import { MemberModel } from "../models/Member.js";
 import { getOrCreateSettings } from "../models/Settings.js";
-import { InitializeContributionInput } from "../utils/validation.js";
+import {
+  InitializeContributionInput,
+  RecordContributionInput,
+} from "../utils/validation.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
 import { rateLimit } from "../middleware/rateLimit.js";
@@ -199,6 +205,107 @@ contributionsRouter.get("/", requireAuth, requireAdmin, async (req, res, next) =
   }
 });
 
+// Admin: record a contribution received outside Paystack (cash, bank transfer,
+// …). For a member, their own name and email go on the gift so it shows on
+// their statement; anyone else is named directly. It's banked as received, so
+// it counts in every total like a gift made online. Neither the online floor
+// nor giving being closed applies — those govern the Contribute page.
+contributionsRouter.post("/", requireAuth, requireAdmin, async (req, res, next) => {
+  try {
+    const input = RecordContributionInput.parse(req.body);
+
+    let donor: {
+      name: string;
+      email: string;
+      phone: string;
+      memberId: Types.ObjectId | null;
+    };
+    if (input.memberId) {
+      if (!Types.ObjectId.isValid(input.memberId)) {
+        throw new HttpError(400, "Invalid member");
+      }
+      const member = await MemberModel.findById(input.memberId).select(
+        "fullName email role"
+      );
+      if (!member || member.role !== "member") {
+        throw new HttpError(404, "Member not found");
+      }
+      donor = {
+        name: member.fullName,
+        email: member.email,
+        phone: input.donorPhone,
+        memberId: member._id,
+      };
+    } else {
+      if (input.donorName.length < 2) {
+        throw new HttpError(400, "Enter the donor's name.");
+      }
+      if (!input.donorEmail) {
+        throw new HttpError(
+          400,
+          "Enter the donor's email address — it's where the receipt goes."
+        );
+      }
+      donor = {
+        name: input.donorName,
+        email: input.donorEmail,
+        phone: input.donorPhone,
+        memberId: null,
+      };
+    }
+
+    // "Other" means the purpose is spelled out in the message.
+    if (input.cause.toLowerCase() === "other" && input.message.length < 3) {
+      throw new HttpError(400, "Say what the gift is for when the cause is “Other”.");
+    }
+
+    const settings = await getOrCreateSettings();
+    const gift = await ContributionModel.create({
+      donorName: donor.name,
+      donorEmail: donor.email,
+      donorPhone: donor.phone,
+      anonymous: input.anonymous,
+      amount: Math.round(input.amount * 100) / 100,
+      currency: settings.contributions.currency,
+      cause: input.cause,
+      message: input.message,
+      memberId: donor.memberId,
+      reference: await nextContributionReference(),
+      status: "success",
+      completedAt: input.paidAt ?? new Date(),
+      recordedBy: new Types.ObjectId(req.user!.sub),
+      method: input.method,
+      externalReference: input.reference,
+      notes: input.notes,
+    });
+
+    // The gift is recorded either way; the admin is told if the receipt
+    // didn't go.
+    let receiptSent = false;
+    let receiptError: string | undefined;
+    if (input.sendReceipt) {
+      try {
+        await emailContributionReceipt(gift);
+        gift.receiptSentAt = new Date();
+        await gift.save();
+        receiptSent = true;
+      } catch (err) {
+        console.error("[contribution-receipt] failed", gift.reference, err);
+        receiptError = err instanceof Error ? err.message : String(err);
+      }
+    }
+
+    res.status(201).json({
+      id: String(gift._id),
+      reference: gift.reference,
+      receiptSent,
+      receiptError,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Admin: headline totals for the dashboard.
 contributionsRouter.get(
   "/stats",
@@ -253,7 +360,35 @@ contributionsRouter.get(
       res.json({
         ...contributionView(c),
         member: member ? memberContact(member) : null,
+        notes: c.notes ?? "",
       });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Admin: remove a contribution recorded by hand in error. Gifts made on
+// Paystack can't be removed — that money was actually collected.
+contributionsRouter.delete(
+  "/:id",
+  requireAuth,
+  requireAdmin,
+  async (req, res, next) => {
+    try {
+      if (!Types.ObjectId.isValid(req.params.id)) {
+        throw new HttpError(404, "Contribution not found");
+      }
+      const c = await ContributionModel.findById(req.params.id);
+      if (!c) throw new HttpError(404, "Contribution not found");
+      if (!c.recordedBy) {
+        throw new HttpError(
+          400,
+          "Only contributions recorded by hand can be removed. Gifts made online stay as collected."
+        );
+      }
+      await c.deleteOne();
+      res.json({ ok: true });
     } catch (err) {
       next(err);
     }
@@ -337,20 +472,7 @@ export async function fulfillContribution(
     gift.receiptSentAt = new Date();
     await gift.save();
     try {
-      const tpl = contributionReceiptEmail({
-        donorName: gift.donorName,
-        amount: gift.amount,
-        currency: gift.currency,
-        cause: giftDesignation(gift.cause, gift.message),
-        reference: gift.reference,
-        paidAt,
-      });
-      await sendEmail({
-        to: gift.donorEmail,
-        subject: tpl.subject,
-        html: tpl.html,
-        text: tpl.text,
-      });
+      await emailContributionReceipt(gift);
     } catch (err) {
       console.error("[contribution-receipt] failed", err);
       // Don't throw — the gift is banked either way, and the thank-you page
@@ -368,4 +490,34 @@ export async function fulfillContribution(
     reference: gift.reference,
     paystack: verify,
   };
+}
+
+// Emails the donor their receipt for a banked gift. Throws if it didn't go.
+async function emailContributionReceipt(
+  gift: Pick<
+    Contribution,
+    | "donorName"
+    | "donorEmail"
+    | "amount"
+    | "currency"
+    | "cause"
+    | "message"
+    | "reference"
+    | "completedAt"
+  >
+): Promise<void> {
+  const tpl = contributionReceiptEmail({
+    donorName: gift.donorName,
+    amount: gift.amount,
+    currency: gift.currency,
+    cause: giftDesignation(gift.cause, gift.message),
+    reference: gift.reference,
+    paidAt: gift.completedAt ?? new Date(),
+  });
+  await sendEmail({
+    to: gift.donorEmail,
+    subject: tpl.subject,
+    html: tpl.html,
+    text: tpl.text,
+  });
 }

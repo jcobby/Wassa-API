@@ -150,6 +150,32 @@ export const InitializeContributionInput = z.object({
   anonymous: z.boolean().optional().default(false),
 });
 
+// A contribution received outside Paystack (cash, bank transfer, …), recorded
+// by an admin. Either for a member, whose own name and email go on the gift,
+// or for any other donor, named here — the route checks one or the other.
+export const RecordContributionInput = z.object({
+  memberId: z.string().trim().optional().default(""),
+  donorName: z.string().trim().max(120).optional().default(""),
+  donorEmail: z.string().trim().toLowerCase().email().optional(),
+  donorPhone: z.string().trim().max(40).optional().default(""),
+  anonymous: z.boolean().optional().default(false),
+  amount: z.number().positive().max(1_000_000),
+  cause: z.string().trim().max(120).optional().default(""),
+  message: z.string().trim().max(1000).optional().default(""),
+  method: z.string().trim().min(1).max(60).optional().default("Cash"),
+  // The admin's own receipt or transaction number.
+  reference: z.string().trim().max(120).optional().default(""),
+  notes: z.string().trim().max(1000).optional().default(""),
+  // A YYYY-MM-DD from a date field; defaults to now. Can't be in the future.
+  paidAt: z.coerce
+    .date()
+    .refine((d) => d.getTime() <= Date.now() + 24 * 60 * 60 * 1000, {
+      message: "The date received can't be in the future.",
+    })
+    .optional(),
+  sendReceipt: z.boolean().optional().default(true),
+});
+
 export const UpdateContributionSettingsInput = z.object({
   enabled: z.boolean().optional(),
   currency: z.string().trim().length(3).toUpperCase().optional(),

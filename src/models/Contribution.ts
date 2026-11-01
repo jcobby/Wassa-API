@@ -42,6 +42,16 @@ const ContributionSchema = new Schema(
     // Guards against sending a second receipt when both the webhook and the
     // success page fulfil the same contribution.
     receiptSentAt: { type: Date, default: null },
+
+    // Set when an admin records a gift received outside Paystack (cash, bank
+    // transfer, …) rather than it being made on the Contribute page. Such a
+    // gift counts exactly like one made online.
+    recordedBy: { type: Schema.Types.ObjectId, ref: "Member", default: null },
+    method: { type: String, default: "", trim: true },
+    // The admin's own receipt or transaction number, if any. `reference`
+    // stays system-generated so it is always unique.
+    externalReference: { type: String, default: "", trim: true },
+    notes: { type: String, default: "", trim: true },
   },
   { timestamps: true }
 );
