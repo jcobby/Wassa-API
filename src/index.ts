@@ -12,6 +12,7 @@ import { duesRouter } from "./routes/dues.routes.js";
 import { settingsRouter } from "./routes/settings.routes.js";
 import { paymentsRouter, paystackWebhook } from "./routes/payments.routes.js";
 import { contributionsRouter } from "./routes/contributions.routes.js";
+import { studentsRouter } from "./routes/students.routes.js";
 
 async function main(): Promise<void> {
   await connectDB();
@@ -54,6 +55,7 @@ async function main(): Promise<void> {
   app.use("/settings", settingsRouter);
   app.use("/payments", paymentsRouter);
   app.use("/contributions", contributionsRouter);
+  app.use("/students", studentsRouter);
 
   app.use(notFound);
   app.use(errorHandler);

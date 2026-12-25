@@ -30,6 +30,14 @@ const ContributionSchema = new Schema(
       default: null,
       index: true,
     },
+    // Set when a signed-in student gives. Students are a separate register
+    // from members, so their gifts are traced here rather than via memberId.
+    studentId: {
+      type: Schema.Types.ObjectId,
+      ref: "Student",
+      default: null,
+      index: true,
+    },
     reference: { type: String, required: true, unique: true, index: true },
     status: {
       type: String,

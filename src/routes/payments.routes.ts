@@ -349,7 +349,12 @@ paymentsRouter.post(
 // the webhook hasn't fired — and as the primary path in local dev).
 paymentsRouter.get("/verify/:reference", async (req, res, next) => {
   try {
-    const result = await fulfillPayment(req.params.reference);
+    // Never echo Paystack's raw payload to a public caller — it carries card
+    // BIN/last4/expiry, the reusable authorization_code, and the payer's IP.
+    // Anyone holding the reference (it sits in the success-page URL) can call this.
+    const { paystack: _paystack, ...result } = await fulfillPayment(
+      req.params.reference
+    );
     res.json(result);
   } catch (err) {
     next(err);

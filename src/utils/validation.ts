@@ -197,3 +197,36 @@ export const ChangePasswordInput = z.object({
   currentPassword: z.string().min(1),
   newPassword: z.string().min(8),
 });
+
+// Student registration. No password here — it's chosen from the emailed link,
+// which also proves the student owns the address.
+export const StudentRegisterInput = z.object({
+  fullName: trimmed(2).max(120),
+  email: z.string().trim().toLowerCase().email(),
+  phone: trimmed(5).max(40),
+  institution: trimmed(2).max(160),
+  programme: trimmed(2).max(160),
+  levelOfStudy: trimmed(1).max(60),
+  expectedCompletionYear: z
+    .number()
+    .int()
+    .min(2000)
+    .max(2100)
+    .nullable()
+    .optional()
+    .default(null),
+  hometown: z.string().trim().max(120).optional().default(""),
+});
+
+export const StudentSetupInput = z.object({
+  token: z.string().min(10),
+  password: z.string().min(8),
+});
+
+export const StudentEmailInput = z.object({
+  email: z.string().trim().toLowerCase().email(),
+});
+
+export const StudentStatusInput = z.object({
+  status: z.enum(["active", "suspended"]),
+});

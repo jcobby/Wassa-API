@@ -80,6 +80,7 @@ type RawContribution = {
   cause?: string | null;
   message?: string | null;
   memberId?: unknown;
+  studentId?: unknown;
   reference: string;
   status: string;
   paystackData?: unknown;
@@ -102,6 +103,7 @@ export function contributionView(c: RawContribution) {
     cause: c.cause ?? "",
     message: c.message ?? "",
     memberId: c.memberId ? String(c.memberId) : null,
+    studentId: c.studentId ? String(c.studentId) : null,
     reference: c.reference,
     status: c.status,
     channel: channelOf(c.paystackData) ?? (c.method || null),

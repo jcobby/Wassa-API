@@ -14,7 +14,13 @@ import { requireAuth } from "../middleware/auth.js";
 import { requireAdmin } from "../middleware/requireAdmin.js";
 import { rateLimit } from "../middleware/rateLimit.js";
 import { HttpError } from "../middleware/error.js";
-import { COOKIE_NAME, verifyToken } from "../utils/jwt.js";
+import {
+  COOKIE_NAME,
+  STUDENT_COOKIE_NAME,
+  verifyStudentToken,
+  verifyToken,
+} from "../utils/jwt.js";
+import { StudentModel } from "../models/Student.js";
 import {
   initializeTransaction,
   verifyTransaction,
@@ -105,6 +111,23 @@ contributionsRouter.post("/initialize", giveLimiter, async (req, res, next) => {
         memberId = null;
       }
     }
+    // Likewise a signed-in student — a separate register, with its own
+    // cookie. Only a live, active student account is credited.
+    let studentId: string | null = null;
+    const studentToken = req.cookies?.[STUDENT_COOKIE_NAME];
+    if (!memberId && studentToken) {
+      try {
+        const sub = verifyStudentToken(studentToken).sub;
+        const student = await StudentModel.findById(sub)
+          .select("status emailVerified")
+          .lean();
+        if (student && student.status === "active" && student.emailVerified) {
+          studentId = sub;
+        }
+      } catch {
+        studentId = null;
+      }
+    }
 
     const cause = input.cause || cfg.causes?.[0] || "";
     // "Other" means the donor names the purpose themselves.
@@ -130,6 +153,7 @@ contributionsRouter.post("/initialize", giveLimiter, async (req, res, next) => {
         cause,
         anonymous: input.anonymous,
         memberId,
+        studentId,
       },
     });
 
@@ -143,6 +167,7 @@ contributionsRouter.post("/initialize", giveLimiter, async (req, res, next) => {
       cause,
       message: input.message,
       memberId,
+      studentId,
       reference,
       status: "initialized",
     });
@@ -163,7 +188,11 @@ contributionsRouter.post("/initialize", giveLimiter, async (req, res, next) => {
 // primary path in local dev where no webhook reaches us.
 contributionsRouter.get("/verify/:reference", async (req, res, next) => {
   try {
-    const result = await fulfillContribution(req.params.reference);
+    // Never echo Paystack's raw payload to a public caller — it carries card
+    // BIN/last4/expiry, the reusable authorization_code, and the payer's IP.
+    const { paystack: _paystack, ...result } = await fulfillContribution(
+      req.params.reference
+    );
     res.json(result);
   } catch (err) {
     next(err);
@@ -357,9 +386,22 @@ contributionsRouter.get(
             .select("fullName email applicantId")
             .lean()
         : null;
+      const student = c.studentId
+        ? await StudentModel.findById(c.studentId)
+            .select("fullName email institution")
+            .lean()
+        : null;
       res.json({
         ...contributionView(c),
         member: member ? memberContact(member) : null,
+        student: student
+          ? {
+              id: String(student._id),
+              fullName: student.fullName,
+              email: student.email,
+              institution: student.institution,
+            }
+          : null,
         notes: c.notes ?? "",
       });
     } catch (err) {
