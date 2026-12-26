@@ -124,6 +124,10 @@ function profileView(s: Pick<
   | "levelOfStudy"
   | "expectedCompletionYear"
   | "hometown"
+  | "fathersHometown"
+  | "mothersHometown"
+  | "nativity"
+  | "aspirations"
   | "status"
   | "registeredAt"
 > & { _id: unknown }) {
@@ -137,6 +141,10 @@ function profileView(s: Pick<
     levelOfStudy: s.levelOfStudy,
     expectedCompletionYear: s.expectedCompletionYear ?? null,
     hometown: s.hometown ?? "",
+    fathersHometown: s.fathersHometown ?? "",
+    mothersHometown: s.mothersHometown ?? "",
+    nativity: s.nativity ?? "",
+    aspirations: s.aspirations ?? "",
     status: s.status,
     registeredAt: s.registeredAt,
   };

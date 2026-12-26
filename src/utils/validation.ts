@@ -216,6 +216,10 @@ export const StudentRegisterInput = z.object({
     .optional()
     .default(null),
   hometown: z.string().trim().max(120).optional().default(""),
+  fathersHometown: trimmed(2).max(120),
+  mothersHometown: trimmed(2).max(120),
+  nativity: trimmed(2).max(120),
+  aspirations: trimmed(10).max(2000),
 });
 
 export const StudentSetupInput = z.object({

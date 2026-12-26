@@ -22,6 +22,13 @@ const StudentSchema = new Schema(
     levelOfStudy: { type: String, required: true, trim: true },
     expectedCompletionYear: { type: Number, default: null },
     hometown: { type: String, trim: true, default: "" },
+    // Required at registration (see StudentRegisterInput). Defaulted here so
+    // students who registered before these were asked still load.
+    fathersHometown: { type: String, trim: true, default: "" },
+    mothersHometown: { type: String, trim: true, default: "" },
+    // The town / traditional area the student is a native of.
+    nativity: { type: String, trim: true, default: "" },
+    aspirations: { type: String, trim: true, default: "" },
 
     status: {
       type: String,
